@@ -1,14 +1,55 @@
-
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy.orm import Session 
+from sqlalchemy.orm import Session
 from datetime import date
+
 from database import get_db
 from models import Task
-from fastapi import Response
 app = FastAPI(title="Tasks API")
 
+# Custom exception
+class TaskNotFound(Exception):
+    def __init__(self, task_id: int):
+        self.task_id = task_id
 
+
+# Handler for TaskNotFound
+@app.exception_handler(TaskNotFound)
+async def task_not_found_handler(
+    request: Request,
+    exc: TaskNotFound
+):
+    
+    return JSONResponse(
+    status_code=404,
+    media_type="application/problem+json",
+    content={
+        "type": "https://api.example.com/errors/task-not-found",
+        "title": "Task Not Found",
+        "status": 404,
+        "detail": f"Task with ID {exc.task_id} was not found"
+    }
+)
+
+
+# Handler for validation errors
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request,
+    exc: RequestValidationError
+):
+    return JSONResponse(
+    status_code=422,
+    media_type="application/problem+json",
+    content={
+        "type": "https://api.example.com/errors/validation-error",
+        "title": "Validation Error",
+        "status": 422,
+        "detail": str(exc.errors())
+    }
+)
 # Pydantic model
 class TaskSchema(BaseModel):
     title: str
@@ -35,7 +76,7 @@ def get_task(task_id: int, db: Session = Depends(get_db)):
     task = db.get(Task, task_id)
 
     if task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise TaskNotFound(task_id)
 
     return task
 
@@ -62,7 +103,7 @@ def update_task(
     db_task = db.get(Task, task_id)
 
     if db_task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise TaskNotFound(task_id)
 
     for key, value in task.model_dump().items():
         setattr(db_task, key, value)
@@ -81,7 +122,7 @@ def patch_task(
     db_task = db.get(Task, task_id)
 
     if db_task is None:
-        raise HTTPException(status_code=404, detail="Task not found")
+        raise TaskNotFound(task_id)
 
     update_data = task.model_dump(exclude_unset=True)
 
